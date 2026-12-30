@@ -219,7 +219,7 @@ details summary{cursor:pointer;color:var(--mut);padding:6px 0}
       <option value="philips">Philips (Android / Saphi)</option>
       <option value="cast">Chromecast / Google TV</option>
     </select>
-    <div id="sonyBox" style="display:none"><label class="small mut">Sony pre-shared key (set on the TV under Network > IP control)</label><input id="sonyPsk" placeholder="Pre-shared key"></div>
+    <div id="sonyBox" style="display:none"><label class="small mut">Sony pre-shared key (set on the TV under Network › IP control)</label><input id="sonyPsk" placeholder="Pre-shared key"></div>
     <button id="b-connect" class="good" style="min-height:62px;font-size:19px">Connect</button>
     <div id="directMsg"></div>
   </div>
@@ -274,7 +274,7 @@ details summary{cursor:pointer;color:var(--mut);padding:6px 0}
 'use strict';
 const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
-const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&','<':'<','>':'>','"':'"',"'":'&#39;'}[c]));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&'+'amp;','<':'&'+'lt;','>':'&'+'gt;','"':'&'+'quot;',"'":'&'+'#39;'}[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function show(id){ $$('.screen').forEach(e => e.classList.remove('on')); $('#tv').classList.remove('on'); document.body.classList.remove('tv');
   if (id === 'tv') { $('#tv').classList.add('on'); document.body.classList.add('tv'); } else $('#' + id).classList.add('on'); window.scrollTo(0,0); }
