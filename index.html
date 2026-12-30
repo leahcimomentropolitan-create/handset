@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b0d12">
+<title>Handset – phone-to-TV remote</title>
+<script src="https://unpkg.com/mqtt@5.10.3/dist/mqtt.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<style>
+:root{--bg:#0b0d12;--card:#161a23;--card2:#1f2533;--line:#2b3345;--txt:#eef1f7;--mut:#9aa4b8;--acc:#4f8cff;--acc2:#22c58b;--warn:#ffb547;--bad:#ff6b6b;--r:16px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:17px}
+body{min-height:100vh;min-height:100dvh}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:14px;background:var(--card2);color:var(--txt);min-height:56px;padding:10px 14px;font-weight:600;touch-action:manipulation;user-select:none}
+button:active{transform:scale(.96);filter:brightness(1.25)}
+button.primary{background:var(--acc)}
+button.good{background:var(--acc2);color:#04150e}
+button.ghost{background:transparent;border:1px solid var(--line)}
+button:disabled{opacity:.45}
+input,textarea,select{width:100%;background:#0f1219;border:1px solid var(--line);border-radius:12px;padding:14px;min-height:54px}
+textarea{min-height:90px;resize:vertical}
+.wrap{max-width:560px;margin:0 auto;padding:18px 16px 40px}
+.screen{display:none}.screen.on{display:block}
+h1{font-size:30px;margin:8px 0 4px}h2{font-size:22px;margin:6px 0 12px}h3{font-size:17px;margin:14px 0 8px;color:var(--mut)}
+.mut{color:var(--mut)}.small{font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin:12px 0}
+.stack{display:flex;flex-direction:column;gap:12px}
+.row{display:flex;gap:10px;align-items:center}.row>*{flex:1}
+.big{min-height:84px;font-size:21px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;text-align:left;padding:16px 18px}
+.big span{font-weight:400;font-size:14px;color:#d6dcea}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:8px}.top h2{flex:1;margin:0}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--card2);font-size:14px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--mut);display:inline-block}
+.dot.ok{background:var(--acc2)}.dot.wait{background:var(--warn)}.dot.bad{background:var(--bad)}
+.msg{border-radius:12px;padding:12px 14px;margin:10px 0;background:#1a2030;border-left:4px solid var(--acc);white-space:pre-wrap;font-size:15px;line-height:1.4}
+.msg.warn{border-color:var(--warn)}.msg.bad{border-color:var(--bad)}.msg.ok{border-color:var(--acc2)}
+code{background:#0f1219;padding:1px 6px;border-radius:6px;font-size:.92em}
+/* remote */
+.tabs{display:flex;gap:6px;background:var(--card);padding:6px;border-radius:14px;margin:10px 0}
+.tabs button{flex:1;min-height:46px;background:transparent;padding:6px;font-size:15px}
+.tabs button.on{background:var(--acc)}
+.pane{display:none}.pane.on{display:block}
+.dpad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:360px;margin:6px auto}
+.dpad button{min-height:76px;font-size:28px}
+.dpad .ok{background:var(--acc);font-size:22px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}
+.grid3 button,.grid4 button{min-height:62px;font-size:16px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:10px}
+.pad{height:46vh;min-height:260px;border-radius:20px;background:radial-gradient(circle at 30% 20%,#222a3b,#141824);border:1px solid var(--line);touch-action:none;display:flex;align-items:center;justify-content:center;color:var(--mut);text-align:center;position:relative;overflow:hidden}
+.pad .hint{pointer-events:none;padding:20px}
+.kb{display:grid;grid-template-columns:repeat(10,1fr);gap:5px;margin-top:10px}
+.kb button{min-height:50px;padding:0;font-size:17px;border-radius:9px}
+.kb .wide{grid-column:span 2}.kb .space{grid-column:span 6}
+.typed{min-height:54px;background:#0f1219;border:1px solid var(--line);border-radius:12px;padding:12px;white-space:pre-wrap;word-break:break-word}
+.feat{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.feat button{min-height:76px}
+/* TV */
+body.tv{overflow:hidden}
+#tv{position:fixed;inset:0;display:none;background:radial-gradient(ellipse at top,#17203a,#0b0d12 60%)}
+#tv.on{display:block}
+.tvpair{height:100%;display:flex;align-items:center;justify-content:center;gap:6vw;padding:4vh 4vw;flex-wrap:wrap}
+.tvcode{font-size:min(18vw,170px);font-weight:800;letter-spacing:.12em;line-height:1;font-variant-numeric:tabular-nums}
+.qrbox{background:#fff;padding:14px;border-radius:18px;line-height:0}
+.qrbox img,.qrbox canvas{width:min(34vh,260px)!important;height:auto!important}
+.tvhome{height:100%;padding:4vh 4vw;display:flex;flex-direction:column}
+.tvhead{display:flex;justify-content:space-between;align-items:center;font-size:min(2.4vw,26px)}
+.tiles{flex:1;display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:1fr;gap:2.2vh 2vw;margin-top:3vh}
+.tile{background:var(--card);border:3px solid var(--line);border-radius:22px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1vh;font-size:min(2.6vw,30px);transition:transform .12s,border-color .12s}
+.tile .ic{font-size:min(6vw,70px)}
+.tile.foc{border-color:var(--acc);transform:scale(1.04);box-shadow:0 0 0 6px rgba(79,140,255,.25),0 10px 40px rgba(0,0,0,.5);background:#1c2740}
+.tvtyped{margin-top:2vh;min-height:6vh;background:#0f1219;border:1px solid var(--line);border-radius:14px;padding:1vh 1.4vw;font-size:min(2.4vw,26px);white-space:pre-wrap}
+.tvtyped .car{display:inline-block;width:.12em;height:1em;background:var(--acc);vertical-align:-.15em;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+#cursor{position:fixed;width:28px;height:28px;margin:-4px 0 0 -3px;pointer-events:none;z-index:90;display:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.7));transition:transform .05s}
+#cursor.show{display:block}
+.overlay{position:fixed;inset:0;background:#000;z-index:50;display:none;align-items:center;justify-content:center;flex-direction:column}
+.overlay.on{display:flex}
+.overlay img,.overlay video{max-width:100%;max-height:100%;object-fit:contain}
+.overlay iframe{width:100%;height:100%;border:0}
+#ovNote{background:rgba(11,13,18,.92)}
+.note{background:#fff7c2;color:#222;max-width:80vw;padding:5vh 5vw;border-radius:18px;font-size:min(5vw,64px);line-height:1.3;box-shadow:0 20px 60px rgba(0,0,0,.6);white-space:pre-wrap;word-break:break-word;transform:rotate(-1deg)}
+#clockT{font-size:min(22vw,300px);font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+#clockD{font-size:min(4vw,48px);color:var(--mut);margin-top:2vh}
+.tvtoast{position:fixed;left:50%;bottom:4vh;transform:translateX(-50%);background:#1f2533ee;border:1px solid var(--line);padding:12px 22px;border-radius:999px;font-size:min(2vw,22px);z-index:95;display:none}
+.volbar{position:fixed;right:3vw;top:50%;transform:translateY(-50%);width:18px;height:40vh;background:#ffffff22;border-radius:10px;z-index:80;display:none;overflow:hidden}
+.volbar i{position:absolute;bottom:0;left:0;right:0;background:var(--acc);display:block}
+.ripple{position:fixed;width:20px;height:20px;border-radius:50%;border:3px solid #fff;z-index:91;pointer-events:none;animation:rip .45s ease-out forwards}
+@keyframes rip{to{transform:scale(3.5);opacity:0}}
+.list{display:flex;flex-direction:column;gap:8px}
+.item{display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.item .ip{font-weight:700;font-variant-numeric:tabular-nums;min-width:120px}
+.item button{min-height:44px;padding:6px 12px}
+.bar{height:8px;background:#0f1219;border-radius:6px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+details summary{cursor:pointer;color:var(--mut);padding:6px 0}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid #fff5;border-top-color:#fff;border-radius:50%;animation:sp .8s linear infinite;vertical-align:-2px}
+@keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+
+<!-- ============ LANDING ============ -->
+<main id="s-land" class="screen wrap">
+  <h1>📺 Handset</h1>
+  <p class="mut">Turn your phone into a TV remote. Nothing to install on the TV.</p>
+  <div class="stack" style="margin-top:18px">
+    <button class="big primary" id="b-tv">📺 This device is the TV<span>Open this on the TV's browser. It shows a code and QR code.</span></button>
+    <button class="big" id="b-remote">📱 Use this device as a remote<span>Pair with the TV using its 4-character code.</span></button>
+    <button class="big" id="b-direct">📡 Direct connect to a smart TV<span>Find a Roku, Samsung, LG, Sony, Philips or Chromecast on your Wi-Fi.</span></button>
+    <button class="big" id="b-devices">🔎 Devices on my Wi-Fi<span>List IP addresses that answer on your home network.</span></button>
+  </div>
+  <details style="margin-top:18px"><summary>How it works</summary>
+    <p class="small mut">Code link: the TV and the phone both open this page and meet through a free public message relay. The phone then drives the TV's page: menus, media, photos, notes and a clock. Direct connect talks straight to a real smart TV over your Wi-Fi, which browsers limit when this page is served over https. See the notes inside Direct connect.</p>
+  </details>
+</main>
+
+<!-- ============ PHONE: ENTER CODE ============ -->
+<main id="s-pair" class="screen wrap">
+  <div class="top"><button class="ghost" data-home>‹ Back</button><h2>Enter the TV code</h2></div>
+  <div class="card stack">
+    <p class="mut small" style="margin:0">Type the 4-character code shown on the TV, or scan the TV's QR code with your phone camera.</p>
+    <input id="codeIn" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false" inputmode="text" placeholder="e.g. K7PM" style="font-size:40px;text-align:center;letter-spacing:.3em;text-transform:uppercase;font-weight:800">
+    <button class="primary" id="b-pair" style="min-height:64px;font-size:20px">Connect</button>
+    <div id="pairMsg"></div>
+  </div>
+  <p class="small mut">Relay: <span id="relayName">not connected</span></p>
+</main>
+
+<!-- ============ PHONE: REMOTE ============ -->
+<main id="s-ctl" class="screen wrap">
+  <div class="top">
+    <button class="ghost" id="b-disconnect">‹ Exit</button>
+    <h2 id="ctlTitle">Remote</h2>
+    <span class="pill"><i class="dot" id="ctlDot"></i><span id="ctlState">…</span></span>
+  </div>
+  <div id="ctlMsg"></div>
+  <div class="tabs" id="tabs">
+    <button data-pane="keys" class="on">Keys</button>
+    <button data-pane="pad">Trackpad</button>
+    <button data-pane="type">Keyboard</button>
+    <button data-pane="more">More</button>
+  </div>
+
+  <section class="pane on" data-pane="keys">
+    <div class="dpad">
+      <span></span><button data-k="up" aria-label="Up">▲</button><span></span>
+      <button data-k="left" aria-label="Left">◀</button><button class="ok" data-k="ok">OK</button><button data-k="right" aria-label="Right">▶</button>
+      <span></span><button data-k="down" aria-label="Down">▼</button><span></span>
+    </div>
+    <div class="grid3">
+      <button data-k="back">↩ Back</button><button data-k="home">⌂ Home</button><button data-k="menu">☰ Menu</button>
+    </div>
+    <div class="grid4">
+      <button data-k="rew">⏪</button><button data-k="play">⏯ Play</button><button data-k="fwd">⏩</button><button data-k="stop">⏹</button>
+    </div>
+    <div class="grid3">
+      <button data-k="voldown">🔉 Vol −</button><button data-k="mute">🔇 Mute</button><button data-k="volup">🔊 Vol +</button>
+    </div>
+    <div class="grid4" id="colorKeys" style="display:none">
+      <button data-k="red" style="background:#a33">Red</button><button data-k="green" style="background:#2a7a3a">Green</button><button data-k="yellow" style="background:#998020">Yellow</button><button data-k="blue" style="background:#2b55a3">Blue</button>
+    </div>
+    <div class="grid3" id="extraKeys" style="display:none">
+      <button data-k="power">⏻ Power</button><button data-k="input">Input</button><button data-k="chup">CH +</button>
+    </div>
+  </section>
+
+  <section class="pane" data-pane="pad">
+    <div class="pad" id="pad"><div class="hint">Slide your finger to move the pointer on the TV.<br>Tap to click.<br><span class="small" id="padNote"></span></div></div>
+    <div class="grid3"><button data-k="click">Click</button><button data-k="back">↩ Back</button><button data-k="scroll">Scroll mode off</button></div>
+  </section>
+
+  <section class="pane" data-pane="type">
+    <div class="typed" id="typedView"><span class="mut">Text you type shows here and on the TV.</span></div>
+    <div class="row" style="margin-top:10px">
+      <input id="nativeType" placeholder="Tap here to use your phone keyboard" autocomplete="off">
+      <button id="b-sendText" style="flex:0 0 auto" class="primary">Send</button>
+    </div>
+    <div class="kb" id="kb"></div>
+    <div class="grid3"><button data-k="backspace">⌫ Delete</button><button data-k="cleartext">Clear</button><button data-k="enter">⏎ Enter</button></div>
+  </section>
+
+  <section class="pane" data-pane="more">
+    <div class="feat">
+      <button data-feat="media">🎬 Play media</button>
+      <button data-feat="photo">🖼️ Send photo</button>
+      <button data-feat="note">📝 Leave a note</button>
+      <button data-feat="clock">🕒 Clock</button>
+    </div>
+    <div id="featBox"></div>
+    <input type="file" id="photoIn" accept="image/*" style="display:none">
+    <div id="moreMsg"></div>
+    <p class="small mut" id="moreNote">These features show things on the TV page in Code link mode.</p>
+  </section>
+</main>
+
+<!-- ============ DIRECT CONNECT ============ -->
+<main id="s-direct" class="screen wrap">
+  <div class="top"><button class="ghost" data-home>‹ Back</button><h2>Direct connect</h2></div>
+  <div id="httpsNote"></div>
+  <div class="card stack">
+    <label class="small mut">Your Wi-Fi subnet (the first three numbers of your home IP addresses)</label>
+    <div class="row"><input id="subnet" value="192.168.1" inputmode="decimal" placeholder="192.168.1"><span style="flex:0 0 auto">.x</span></div>
+    <button id="b-scan" class="primary">🔍 Scan for TVs</button>
+    <div class="bar" id="scanBar" style="display:none"><i></i></div>
+    <div id="scanMsg" class="small mut"></div>
+    <div class="list" id="scanList"></div>
+  </div>
+  <div class="card stack">
+    <label class="small mut">Or type the TV's IP address</label>
+    <input id="tvIp" inputmode="decimal" placeholder="e.g. 192.168.1.42">
+    <label class="small mut">Brand</label>
+    <select id="brand">
+      <option value="auto">Detect automatically</option>
+      <option value="roku">Roku</option>
+      <option value="samsung">Samsung (Tizen)</option>
+      <option value="lg">LG (webOS)</option>
+      <option value="sony">Sony Bravia</option>
+      <option value="philips">Philips (Android / Saphi)</option>
+      <option value="cast">Chromecast / Google TV</option>
+    </select>
+    <div id="sonyBox" style="display:none"><label class="small mut">Sony pre-shared key (set on the TV under Network > IP control)</label><input id="sonyPsk" placeholder="Pre-shared key"></div>
+    <button id="b-connect" class="good" style="min-height:62px;font-size:19px">Connect</button>
+    <div id="directMsg"></div>
+  </div>
+  <details class="card"><summary>What works from this website, brand by brand</summary><div id="brandNotes" class="small"></div></details>
+</main>
+
+<!-- ============ DEVICES ============ -->
+<main id="s-devices" class="screen wrap">
+  <div class="top"><button class="ghost" data-home>‹ Back</button><h2>Devices on my Wi-Fi</h2></div>
+  <div class="msg small">Browsers can't truly list your network. This page can only knock on each address and time how fast it fails or answers, so the list is a best guess. It can't see device names or MAC addresses, and from the https website browsers block most of these knocks. Opening this file locally over http works better.</div>
+  <div class="card stack">
+    <label class="small mut">Subnet</label>
+    <div class="row"><input id="subnet2" value="192.168.1" inputmode="decimal"><span style="flex:0 0 auto">.x</span></div>
+    <button id="b-devscan" class="primary">🔎 Scan all 254 addresses</button>
+    <button id="b-myip" class="ghost">Guess this device's own IP (WebRTC)</button>
+    <div id="myipMsg" class="small"></div>
+    <div class="bar" id="devBar" style="display:none"><i></i></div>
+    <div id="devMsg" class="small mut"></div>
+    <div class="list" id="devList"></div>
+  </div>
+</main>
+
+<!-- ============ TV ============ -->
+<div id="tv">
+  <div class="tvpair" id="tvPair">
+    <div>
+      <div style="font-size:min(3vw,32px);color:var(--mut)">On your phone, open</div>
+      <div style="font-size:min(3.2vw,36px);font-weight:700;word-break:break-all" id="tvUrl"></div>
+      <div style="font-size:min(3vw,32px);color:var(--mut);margin-top:3vh">and enter this code</div>
+      <div class="tvcode" id="tvCode">····</div>
+      <div style="font-size:min(2.4vw,26px);margin-top:2vh"><span class="pill"><i class="dot wait" id="tvDot"></i><span id="tvState">Starting…</span></span></div>
+      <div style="margin-top:3vh"><button class="ghost" id="tvExit">Leave TV mode</button></div>
+    </div>
+    <div style="text-align:center"><div class="qrbox" id="tvQr"></div><div style="margin-top:1.5vh;color:var(--mut);font-size:min(2vw,22px)">Scan with the phone camera</div></div>
+  </div>
+  <div class="tvhome" id="tvHome" style="display:none">
+    <div class="tvhead"><div><b>Handset</b> <span class="mut" id="tvHomeCode"></span></div><div><span class="pill"><i class="dot ok" id="tvHomeDot"></i><span id="tvHomeState">Phone connected</span></span> <button class="ghost" id="tvExit2" style="min-height:40px">Exit</button></div></div>
+    <div class="tiles" id="tiles"></div>
+    <div class="tvtyped" id="tvTyped"><span class="mut">Typed text appears here</span><span class="car"></span></div>
+  </div>
+  <div class="overlay" id="ovMedia"></div>
+  <div class="overlay" id="ovPhoto"><img id="photoImg" alt="Photo from phone"></div>
+  <div class="overlay" id="ovNote"><div class="note" id="noteText"></div></div>
+  <div class="overlay" id="ovClock" style="background:#05070b"><div id="clockT"></div><div id="clockD"></div></div>
+  <div class="volbar" id="volbar"><i id="volfill"></i></div>
+  <div class="tvtoast" id="tvToast"></div>
+  <svg id="cursor" viewBox="0 0 24 24"><path d="M3 2l7 18 2.5-7.5L20 10z" fill="#fff" stroke="#000" stroke-width="1.5"/></svg>
+</div>
+
+<script>
+(function(){
+'use strict';
+const $ = (s, r=document) => r.querySelector(s);
+const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&','<':'<','>':'>','"':'"',"'":'&#39;'}[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function show(id){ $$('.screen').forEach(e => e.classList.remove('on')); $('#tv').classList.remove('on'); document.body.classList.remove('tv');
+  if (id === 'tv') { $('#tv').classList.add('on'); document.body.classList.add('tv'); } else $('#' + id).classList.add('on'); window.scrollTo(0,0); }
+function msg(el, text, kind){ el = typeof el === 'string' ? $(el) : el; if (!text) { el.innerHTML = ''; return; } el.innerHTML = '<div class="msg ' + (kind||'') + '">' + text + '</div>'; }
+const IS_HTTPS = location.protocol === 'https:';
+const IS_FILE = location.protocol === 'file:';
+
+/* ================= Routing ================= */
+const params = new URLSearchParams(location.search);
+$$('[data-home]').forEach(b => b.onclick = goHome);
+function goHome(){ stopAll(); history.replaceState(null, '', location.pathname); show('s-land'); }
+$('#b-tv').onclick = () => startTV();
+$('#b-remote').onclick = () => { show('s-pair'); setTimeout(() => $('#codeIn').focus(), 50); };
+$('#b-direct').onclick = () => { show('s-direct'); renderDirectNotes(); };
+$('#b-devices').onclick = () => { show('s-devices'); $('#subnet2').value = $('#subnet').value; };
+function stopAll(){ try { link.close(); } catch(e){} try { direct.disconnect(); } catch(e){} mode = null; }
+
+/* =====================================================================
+   RELAY LINK (Code link) – MQTT over secure WebSockets, public brokers
+   ===================================================================== */
+const BROKERS = [
+  { name: 'HiveMQ public broker', url: 'wss://broker.hivemq.com:8884/mqtt' },
+  { name: 'EMQX public broker', url: 'wss://broker.emqx.io:8084/mqtt' },
+  { name: 'Mosquitto test broker', url: 'wss://test.mosquitto.org:8081/mqtt' },
+];
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I
+const CODE_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
+function randomCode(){ const a = new Uint32Array(4); crypto.getRandomValues(a); return Array.from(a, n => ALPHABET[n % ALPHABET.length]).join(''); }
+const topicBase = code => 'handset/v1/' + code + '/';
+
+class Link {
+  // Connects to ALL public brokers at once and sends every message on each one that is up,
+  // so the TV and the phone meet as long as they share any one working relay.
+  constructor(role, code, handlers){ this.role = role; this.code = code; this.h = handlers; this.clients = []; this.closed = false; this.connected = false; this.queue = []; this.seen = new Map(); this.up = new Set(); }
+  get inbox(){ return topicBase(this.code) + (this.role === 'tv' ? 'to-tv' : 'to-phone'); }
+  get outbox(){ return topicBase(this.code) + (this.role === 'tv' ? 'to-phone' : 'to-tv'); }
+  get broker(){ return { name: [...this.up].join(', ') || 'none' }; }
+  connect(){
+    if (typeof mqtt === 'undefined') { this.h.status && this.h.status('nolib'); return; }
+    this.h.status && this.h.status('connecting', 'relays');
+    BROKERS.forEach((b, i) => {
+      let c;
+      try { c = mqtt.connect(b.url, { clientId: 'handset_' + Math.random().toString(16).slice(2, 12), clean: true, keepalive: 30, reconnectPeriod: 4000, connectTimeout: 10000 }); } catch (e) { return; }
+      this.clients.push(c);
+      c.on('connect', () => {
+        if (this.closed) return;
+        c.subscribe(this.inbox, { qos: 0 });
+        const first = this.up.size === 0;
+        this.up.add(b.name); this.connected = true;
+        this.h.status && this.h.status('connected', this.broker.name);
+        if (first) { const q = this.queue; this.queue = []; q.forEach(m => this.send(m)); }
+        this.h.relayUp && this.h.relayUp();
+      });
+      c.on('close', () => { if (this.up.delete(b.name)) { this.connected = this.up.size > 0; if (!this.connected && !this.closed) this.h.status && this.h.status('reconnecting', b.name); } });
+      c.on('error', () => {});
+      c.on('message', (t, payload) => {
+        let m; try { m = JSON.parse(payload.toString()); } catch (e) { return; }
+        if (m && m._id) { const now = Date.now(); if (this.seen.has(m._id)) return; this.seen.set(m._id, now); if (this.seen.size > 500) { for (const [k, v] of this.seen) { if (now - v > 60000) this.seen.delete(k); } } }
+        this.h.message && this.h.message(m);
+      });
+    });
+  }
+  send(m){
+    if (this.closed) return;
+    if (!m._id) m._id = Math.random().toString(36).slice(2, 10);
+    const live = this.clients.filter(c => c.connected);
+    if (!live.length) { if (this.queue.length < 300) this.queue.push(m); return; }
+    const s = JSON.stringify(m);
+    live.forEach(c => { try { c.publish(this.outbox, s, { qos: 0 }); } catch (e) {} });
+  }
+  close(){ this.closed = true; this.clients.forEach(c => { try { c.end(true); } catch (e) {} }); }
+}
+
+let link = null, mode = null;
+
+/* =====================================================================
+   TV SIDE
+   ===================================================================== */
+const TILES = [
+  { id: 'media', ic: '🎬', label: 'Play media' }, { id: 'photo', ic: '🖼️', label: 'Photos' }, { id: 'note', ic: '📝', label: 'Notes' },
+  { id: 'clock', ic: '🕒', label: 'Clock' }, { id: 'youtube', ic: '▶️', label: 'YouTube' }, { id: 'typed', ic: '⌨️', label: 'Typed text' },
+];
+const tv = { code: '', paired: false, focus: 0, cx: innerWidth/2, cy: innerHeight/2, typed: '', vol: 60, muted: false, stack: [], photos: {}, clockTimer: null, lastPhone: 0, lastMedia: null };
+function startTV(){
+  mode = 'tv'; show('tv');
+  tv.code = randomCode(); tv.paired = false; tv.stack = []; tv.typed = '';
+  $('#tvCode').textContent = tv.code;
+  const base = location.origin === 'null' || IS_FILE ? location.href.split(/[?#]/)[0] : location.origin + location.pathname;
+  const url = base + '?code=' + tv.code;
+  $('#tvUrl').textContent = base.replace(/^https?:\/\//, '');
+  try { const qr = qrcode(0, 'M'); qr.addData(url); qr.make(); $('#tvQr').innerHTML = qr.createImgTag(6, 0); }
+  catch(e) { $('#tvQr').innerHTML = '<div style="color:#000;padding:20px;line-height:1.3">QR library did not load.<br>Type the code instead.</div>'; }
+  $('#tvPair').style.display = 'flex'; $('#tvHome').style.display = 'none';
+  renderTiles();
+  link = new Link('tv', tv.code, {
+    status: (s, name) => {
+      const map = { connecting: 'Connecting to relay…', fallback: 'Trying another relay…', connected: tv.paired ? 'Phone connected' : 'Waiting for your phone… (relay: ' + name + ')', reconnecting: 'Reconnecting to relay…', nolib: 'Relay library did not load. Check the internet connection.' };
+      setTVState(map[s] || s, s === 'connected' ? (tv.paired ? 'ok' : 'wait') : 'wait');
+    },
+    relayUp: () => link.send({ t: 'tv-here' }),
+    message: onTVMessage,
+  });
+  link.connect();
+  clearInterval(tv.pingTimer);
+  tv.pingTimer = setInterval(() => { if (tv.paired && Date.now() - tv.lastPhone > 25000) { tv.paired = false; setTVState('Phone lost. Waiting for it to come back…', 'wait'); } if (link) link.send({ t: 'tv-ping', paired: tv.paired }); }, 5000);
+}
+function setTVState(text, dot){ $('#tvState').textContent = text; $('#tvDot').className = 'dot ' + (dot||''); $('#tvHomeState').textContent = text; $('#tvHomeDot').className = 'dot ' + (dot||''); }
+$('#tvExit').onclick = $('#tvExit2').onclick = () => { clearInterval(tv.pingTimer); goHome(); };
+function renderTiles(){ $('#tiles').innerHTML = TILES.map((t, i) => '<div class="tile' + (i === tv.focus ? ' foc' : '') + '" data-i="' + i + '" data-id="' + t.id + '"><div class="ic">' + t.ic + '</div><div>' + t.label + '</div></div>').join('');
+  $$('#tiles .tile').forEach(el => el.onclick = () => { tv.focus = +el.dataset.i; renderTiles(); activateTile(el.dataset.id); }); }
+function setFocus(i){ tv.focus = (i + TILES.length) % TILES.length; renderTiles(); }
+function activateTile(id){
+  if (id === 'clock') showClock(true);
+  else if (id === 'media') { if (tv.lastMedia) playMedia(tv.lastMedia); else tvToast('Send a video link from the phone: More › Play media'); }
+  else if (id === 'photo') { if ($('#photoImg').src) openOverlay('ovPhoto'); else tvToast('Send a photo from the phone: More › Send photo'); }
+  else if (id === 'note') { if ($('#noteText').textContent) openOverlay('ovNote'); else tvToast('Leave a note from the phone: More › Leave a note'); }
+  else if (id === 'youtube') playMedia('https://www.youtube.com');
+  else if (id === 'typed') tvToast('Use the Keyboard tab on the phone to type here');
+}
+function openOverlay(id){ if (!tv.stack.includes(id)) tv.stack.push(id); $('#' + id).classList.add('on'); if (id === 'ovClock') startClockTicks(); }
+function closeOverlay(id){ $('#' + id).classList.remove('on'); tv.stack = tv.stack.filter(x => x !== id); if (id === 'ovMedia') $('#ovMedia').innerHTML = ''; if (id === 'ovClock') clearInterval(tv.clockTimer); }
+function closeTop(){ const id = tv.stack[tv.stack.length - 1]; if (id) { closeOverlay(id); return true; } return false; }
+function closeAll(){ while (tv.stack.length) closeOverlay(tv.stack[tv.stack.length - 1]); }
+let toastTimer;
+function tvToast(t){ const e = $('#tvToast'); e.textContent = t; e.style.display = 'block'; clearTimeout(toastTimer); toastTimer = setTimeout(() => e.style.display = 'none', 2600); }
+function showClock(on){ if (on) openOverlay('ovClock'); else if (tv.stack.includes('ovClock')) closeOverlay('ovClock'); }
+function startClockTicks(){ const tick = () => { const d = new Date(); $('#clockT').textContent = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); $('#clockD').textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); }; tick(); clearInterval(tv.clockTimer); tv.clockTimer = setInterval(tick, 1000); }
+function ytId(u){ const m = u.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/); return m ? m[1] : (u.includes('youtube.com/tv') ? 'TV' : null); }
+function playMedia(url){
+  url = String(url || '').trim(); if (!url) return;
+  tv.lastMedia = url;
+  const box = $('#ovMedia'); box.innerHTML = '';
+  const id = ytId(url);
+  if (id === 'TV') { box.innerHTML = '<iframe src="https://www.youtube.com/tv" allow="autoplay; fullscreen" allowfullscreen></iframe>'; }
+  else if (id) { box.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1&rel=0&playsinline=1" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>'; }
+  else if (/^https?:\/\//i.test(url) || /^blob:|^data:/.test(url)) {
+    const audio = /\.(mp3|m4a|aac|ogg|oga|wav|flac)(\?|#|$)/i.test(url);
+    const el = document.createElement(audio ? 'audio' : 'video');
+    el.src = url; el.controls = true; el.autoplay = true; el.playsInline = true; if (audio) el.style.width = '80%';
+    el.volume = tv.vol / 100;
+    el.onerror = () => { box.innerHTML = '<div style="text-align:center;font-size:min(3vw,32px);padding:20px">Could not play this link.<br><span class="mut small">' + esc(url) + '<br>Some sites block their videos from being played on other pages.</span></div>'; };
+    box.appendChild(el);
+    if (/youtube\.com\/?$/.test(url)) {}
+    const p = el.play(); if (p && p.catch) p.catch(() => tvToast('Press OK or Play to start'));
+  } else { tvToast('That does not look like a link'); return; }
+  openOverlay('ovMedia');
+}
+function mediaEl(){ return $('#ovMedia video, #ovMedia audio'); }
+function renderTyped(){ const e = $('#tvTyped'); e.innerHTML = (tv.typed ? esc(tv.typed) : '<span class="mut">Typed text appears here</span>') + '<span class="car"></span>'; }
+function moveCursor(dx, dy){ tv.cx = Math.max(0, Math.min(innerWidth - 2, tv.cx + dx)); tv.cy = Math.max(0, Math.min(innerHeight - 2, tv.cy + dy)); const c = $('#cursor'); c.classList.add('show'); c.style.left = tv.cx + 'px'; c.style.top = tv.cy + 'px';
+  const el = document.elementFromPoint(tv.cx, tv.cy); const tile = el && el.closest && el.closest('.tile'); if (tile && +tile.dataset.i !== tv.focus) { tv.focus = +tile.dataset.i; renderTiles(); } }
+function clickCursor(){ const c = $('#cursor'); const r = document.createElement('div'); r.className = 'ripple'; r.style.left = (tv.cx - 10) + 'px'; r.style.top = (tv.cy - 10) + 'px'; document.body.appendChild(r); setTimeout(() => r.remove(), 500);
+  c.style.pointerEvents = 'none'; const el = document.elementFromPoint(tv.cx, tv.cy); if (!el) return;
+  const tile = el.closest && el.closest('.tile'); if (tile) { tv.focus = +tile.dataset.i; renderTiles(); activateTile(tile.dataset.id); return; }
+  const m = mediaEl(); if (m && (el === m || m.contains(el))) { m.paused ? m.play() : m.pause(); return; }
+  if (tv.stack.length) { closeTop(); return; }
+  try { el.click(); } catch(e){} }
+function showVol(){ const b = $('#volbar'); b.style.display = 'block'; $('#volfill').style.height = (tv.muted ? 0 : tv.vol) + '%'; clearTimeout(showVol.t); showVol.t = setTimeout(() => b.style.display = 'none', 1800); }
+function tvKey(k){
+  const cols = 3;
+  const m = mediaEl();
+  switch(k){
+    case 'up': if (!tv.stack.length) setFocus(tv.focus - cols); break;
+    case 'down': if (!tv.stack.length) setFocus(tv.focus + cols); break;
+    case 'left': if (m) { m.currentTime = Math.max(0, m.currentTime - 10); tvToast('⏪ 10 s'); } else if (!tv.stack.length) setFocus(tv.focus - 1); break;
+    case 'right': if (m) { m.currentTime = Math.min(m.duration || 1e9, m.currentTime + 10); tvToast('⏩ 10 s'); } else if (!tv.stack.length) setFocus(tv.focus + 1); break;
+    case 'ok': if (tv.stack.length) { if (m) { m.paused ? m.play() : m.pause(); } } else activateTile(TILES[tv.focus].id); break;
+    case 'click': clickCursor(); break;
+    case 'back': if (!closeTop()) tvToast('Already on the home screen'); break;
+    case 'home': closeAll(); setFocus(0); break;
+    case 'menu': tvToast('Menu'); break;
+    case 'play': if (m) { m.paused ? m.play() : m.pause(); tvToast(m.paused ? '❚❚ Paused' : '▶ Playing'); } else if ($('#ovMedia iframe').length) tvToast('Use OK on the YouTube player'); else activateTile(TILES[tv.focus].id); break;
+    case 'stop': if (tv.stack.includes('ovMedia')) closeOverlay('ovMedia'); break;
+    case 'rew': if (m) m.currentTime = Math.max(0, m.currentTime - 10); break;
+    case 'fwd': if (m) m.currentTime = Math.min(m.duration || 1e9, m.currentTime + 10); break;
+    case 'volup': tv.vol = Math.min(100, tv.vol + 10); tv.muted = false; if (m) { m.volume = tv.vol/100; m.muted = false; } showVol(); break;
+    case 'voldown': tv.vol = Math.max(0, tv.vol - 10); tv.muted = false; if (m) { m.volume = tv.vol/100; m.muted = false; } showVol(); break;
+    case 'mute': tv.muted = !tv.muted; if (m) m.muted = tv.muted; showVol(); break;
+    case 'backspace': tv.typed = tv.typed.slice(0, -1); renderTyped(); break;
+    case 'cleartext': tv.typed = ''; renderTyped(); break;
+    case 'enter': tv.typed += '\n'; renderTyped(); break;
+    default: tvToast('Key: ' + k);
+  }
+}
+function onTVMessage(m){
+  if (!m || !m.t) return;
+  tv.lastPhone = Date.now();
+  if (m.t === 'hello') { tv.paired = true; setTVState('Phone connected', 'ok'); $('#tvPair').style.display = 'none'; $('#tvHome').style.display = 'flex'; $('#tvHomeCode').textContent = '· code ' + tv.code; link.send({ t: 'welcome', code: tv.code }); return; }
+  if (m.t === 'ping') { link.send({ t: 'pong' }); return; }
+  if (m.t === 'bye') { tv.paired = false; closeAll(); $('#tvPair').style.display = 'flex'; $('#tvHome').style.display = 'none'; setTVState('Phone disconnected. Waiting for a phone…', 'wait'); return; }
+  if (!tv.paired) { tv.paired = true; $('#tvPair').style.display = 'none'; $('#tvHome').style.display = 'flex'; $('#tvHomeCode').textContent = '· code ' + tv.code; setTVState('Phone connected', 'ok'); }
+  switch(m.t){
+    case 'key': tvKey(m.k); break;
+    case 'move': moveCursor(+m.dx || 0, +m.dy || 0); break;
+    case 'text': tv.typed += String(m.s || ''); renderTyped(); break;
+    case 'note': $('#noteText').textContent = String(m.s || ''); if (m.s) openOverlay('ovNote'); else closeOverlay('ovNote'); break;
+    case 'clock': showClock(!!m.on); break;
+    case 'media': playMedia(m.url); break;
+    case 'close': closeTop(); break;
+    case 'photo-start': tv.photos[m.id] = { n: m.n, parts: [], got: 0 }; tvToast('Receiving photo…'); break;
+    case 'photo-chunk': { const p = tv.photos[m.id]; if (p && p.parts[m.i] === undefined) { p.parts[m.i] = m.d; p.got++; } break; }
+    case 'photo-end': { const p = tv.photos[m.id]; if (!p) break; if (p.got < p.n) { link.send({ t: 'photo-missing', id: m.id }); tvToast('Photo incomplete (' + p.got + '/' + p.n + ')'); break; }
+        $('#photoImg').src = 'data:' + (m.mime || 'image/jpeg') + ';base64,' + p.parts.join(''); delete tv.photos[m.id]; openOverlay('ovPhoto'); link.send({ t: 'photo-ok', id: m.id }); break; }
+  }
+}
+// TV keyboard support (for testing with a normal remote or keyboard)
+document.addEventListener('keydown', e => {
+  if (mode !== 'tv' || !$('#tv').classList.contains('on')) return;
+  const map = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Escape: 'back', Backspace: 'back', Home: 'home', ' ': 'play' };
+  if (map[e.key]) { tvKey(map[e.key]); e.preventDefault(); }
+});
+
+/* =====================================================================
+   PHONE SIDE (shared remote UI for code link and direct connect)
+   ===================================================================== */
+const phone = { typed: '', paired: false, lastTv: 0, scrollMode: false, photoWait: null };
+function startPhone(code){
+  mode = 'phone'; show('s-ctl');
+  $('#ctlTitle').textContent = 'Remote · ' + code;
+  $('#colorKeys').style.display = 'none'; $('#extraKeys').style.display = 'none';
+  $('#moreNote').textContent = 'These features show things on the TV page in Code link mode.';
+  setCtl('wait', 'Connecting…'); msg('#ctlMsg', '');
+  link = new Link('phone', code, {
+    status: (s, name) => { $('#relayName').textContent = name; if (s === 'connected') { link.send({ t: 'hello' }); if (!phone.paired) setCtl('wait', 'Waiting for TV…'); }
+      else if (s === 'fallback') setCtl('wait', 'Trying another relay…'); else if (s === 'nolib') { setCtl('bad', 'No relay'); msg('#ctlMsg', 'The relay library could not load. Check your internet connection.', 'bad'); } },
+    relayUp: () => { link.send({ t: 'hello' }); },
+    message: onPhoneMessage,
+  });
+  link.connect();
+  phone.paired = false; phone.helloTimer && clearInterval(phone.helloTimer);
+  let tries = 0;
+  phone.helloTimer = setInterval(() => {
+    if (mode !== 'phone') { clearInterval(phone.helloTimer); return; }
+    if (!phone.paired) { tries++; link.send({ t: 'hello' }); if (tries === 6) { setCtl('bad', 'No TV found'); msg('#ctlMsg', 'No TV answered for code <b>' + esc(code) + '</b>. Check that the TV page is open and showing this code, then <a href="#" id="retryPair" style="color:#8fb8ff">try again</a> or go back and re-enter the code.', 'warn'); const r = $('#retryPair'); if (r) r.onclick = ev => { ev.preventDefault(); tries = 0; msg('#ctlMsg', ''); setCtl('wait', 'Waiting for TV…'); }; } }
+    else { link.send({ t: 'ping' }); if (Date.now() - phone.lastTv > 20000) setCtl('wait', 'TV not responding'); }
+  }, 2500);
+}
+function setCtl(dot, text){ $('#ctlDot').className = 'dot ' + dot; $('#ctlState').textContent = text; }
+function onPhoneMessage(m){
+  if (!m || !m.t) return;
+  phone.lastTv = Date.now();
+  if (m.t === 'welcome') { phone.paired = true; setCtl('ok', 'Connected'); msg('#ctlMsg', ''); }
+  else if (m.t === 'tv-here' || m.t === 'tv-ping') { if (!phone.paired) link.send({ t: 'hello' }); else setCtl('ok', 'Connected'); }
+  else if (m.t === 'pong') { if (phone.paired) setCtl('ok', 'Connected'); }
+  else if (m.t === 'photo-ok') { if (phone.photoWait) { phone.photoWait(true); } }
+  else if (m.t === 'photo-missing') { if (phone.photoWait) { phone.photoWait(false); } }
+}
+$('#b-pair').onclick = () => {
+  const code = $('#codeIn').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!CODE_RE.test(code)) { msg('#pairMsg', 'Please enter the 4-character code from the TV. It never uses 0, O, 1 or I.', 'warn'); return; }
+  msg('#pairMsg', ''); startPhone(code);
+};
+$('#codeIn').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (e.target.value.length === 4) $('#b-pair').click(); });
+$('#codeIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('#b-pair').click(); });
+$('#b-disconnect').onclick = () => { if (mode === 'phone' && link) link.send({ t: 'bye' }); if (mode === 'direct') direct.disconnect(); clearInterval(phone.helloTimer); stopAll(); show('s-land'); };
+
+// Send a command from the remote, routed to code link or direct TV
+function remote(m){
+  if (mode === 'phone') { if (link) link.send(m); }
+  else if (mode === 'direct') { direct.handle(m); }
+}
+function sendKey(k){ remote({ t: 'key', k }); }
+$$('[data-k]').forEach(b => b.addEventListener('click', () => {
+  const k = b.dataset.k;
+  if (k === 'scroll') { phone.scrollMode = !phone.scrollMode; b.textContent = 'Scroll mode ' + (phone.scrollMode ? 'on' : 'off'); return; }
+  if (k === 'cleartext') phone.typed = '';
+  if (k === 'backspace') phone.typed = phone.typed.slice(0, -1);
+  if (k === 'enter') phone.typed += '\n';
+  sendKey(k); renderPhoneTyped();
+}));
+// tabs
+$$('#tabs button').forEach(b => b.onclick = () => { $$('#tabs button').forEach(x => x.classList.toggle('on', x === b)); $$('#s-ctl .pane').forEach(p => p.classList.toggle('on', p.dataset.pane === b.dataset.pane)); });
+
+// Trackpad
+(function(){
+  const pad = $('#pad'); let last = null, start = null, moved = 0, startT = 0, pending = { dx: 0, dy: 0 }, raf = 0;
+  const flush = () => { raf = 0; if (pending.dx || pending.dy) { if (phone.scrollMode) remote({ t: 'key', k: pending.dy > 0 ? 'down' : 'up' }); else remote({ t: 'move', dx: Math.round(pending.dx), dy: Math.round(pending.dy) }); pending = { dx: 0, dy: 0 }; } };
+  pad.addEventListener('pointerdown', e => { pad.setPointerCapture(e.pointerId); last = { x: e.clientX, y: e.clientY }; start = last; moved = 0; startT = Date.now(); });
+  pad.addEventListener('pointermove', e => { if (!last) return; const dx = e.clientX - last.x, dy = e.clientY - last.y; last = { x: e.clientX, y: e.clientY }; moved += Math.abs(dx) + Math.abs(dy);
+    const speed = 1.8; pending.dx += dx * speed; pending.dy += dy * speed; if (!raf) raf = requestAnimationFrame(flush); });
+  const end = e => { if (!last) return; flush(); if (moved < 10 && Date.now() - startT < 350) remote({ t: 'key', k: 'click' }); last = null; };
+  pad.addEventListener('pointerup', end); pad.addEventListener('pointercancel', () => last = null);
+})();
+
+// Keyboard
+(function(){
+  const rows = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+  let html = '';
+  rows.forEach((r, i) => { html += r.split('').map(c => '<button data-ch="' + c + '">' + c + '</button>').join(''); });
+  html += ['-', '_', '@', '.', ',', '?', '!', '/', ':', ';'].map(c => '<button data-ch="' + c + '">' + c + '</button>').join('');
+  html += '<button class="wide" data-ch=" ">space</button><button class="wide" data-shift>⇧ ABC</button>';
+  $('#kb').innerHTML = html;
+  let shift = false;
+  $('#kb').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+    if (b.hasAttribute('data-shift')) { shift = !shift; $$('#kb [data-ch]').forEach(x => { const c = x.dataset.ch; if (/[a-z]/i.test(c)) { x.dataset.ch = shift ? c.toUpperCase() : c.toLowerCase(); x.textContent = x.dataset.ch; } }); b.textContent = shift ? '⇩ abc' : '⇧ ABC'; return; }
+    const ch = b.dataset.ch; phone.typed += ch; remote({ t: 'text', s: ch }); renderPhoneTyped(); });
+})();
+function renderPhoneTyped(){ $('#typedView').innerHTML = phone.typed ? esc(phone.typed) : '<span class="mut">Text you type shows here and on the TV.</span>'; }
+$('#b-sendText').onclick = () => { const v = $('#nativeType').value; if (!v) return; phone.typed += v; remote({ t: 'text', s: v }); $('#nativeType').value = ''; renderPhoneTyped(); };
+$('#nativeType').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#b-sendText').click(); } });
+$('#nativeType').addEventListener('input', e => { /* live typing: send appended characters */ const v = e.target.value; if (e.inputType && e.inputType.startsWith('delete')) return; });
+
+// More features
+$$('[data-feat]').forEach(b => b.onclick = () => {
+  const f = b.dataset.feat; const box = $('#featBox'); msg('#moreMsg', '');
+  if (mode === 'direct' && f !== 'media' && f !== 'photo') { msg('#moreMsg', 'Notes and the clock are shown on the Handset TV page (Code link). A real ' + (direct.brand || '') + ' TV has no way to show them.', 'warn'); if (f !== 'clock' && f !== 'note') return; if (mode === 'direct') return; }
+  if (f === 'photo') { $('#photoIn').click(); return; }
+  if (f === 'clock') { box.innerHTML = '<div class="card row"><button class="primary" id="clockOn">Show clock on TV</button><button id="clockOff">Hide clock</button></div>'; $('#clockOn').onclick = () => { remote({ t: 'clock', on: true }); msg('#moreMsg', 'Clock sent to the TV.', 'ok'); }; $('#clockOff').onclick = () => { remote({ t: 'clock', on: false }); msg('#moreMsg', 'Clock hidden.', 'ok'); }; return; }
+  if (f === 'note') { box.innerHTML = '<div class="card stack"><textarea id="noteIn" placeholder="Write a note to show on the TV"></textarea><div class="row"><button class="primary" id="noteSend">Show note on TV</button><button id="noteClear">Remove note</button></div></div>'; $('#noteSend').onclick = () => { const s = $('#noteIn').value.trim(); if (!s) return; remote({ t: 'note', s }); msg('#moreMsg', 'Note sent to the TV.', 'ok'); }; $('#noteClear').onclick = () => { remote({ t: 'note', s: '' }); msg('#moreMsg', 'Note removed.', 'ok'); }; return; }
+  if (f === 'media') { box.innerHTML = '<div class="card stack"><input id="mediaIn" placeholder="Video, audio or YouTube link" inputmode="url" autocapitalize="off"><button class="primary" id="mediaSend">Play on TV</button><div class="row"><button id="mediaYT">Open YouTube</button><button data-k="stop" id="mediaStop">Stop</button></div></div>';
+    $('#mediaSend').onclick = () => { const u = $('#mediaIn').value.trim(); if (!u) return; remote({ t: 'media', url: /^https?:\/\//i.test(u) ? u : 'https://' + u }); msg('#moreMsg', 'Sent to the TV: ' + esc(u), 'ok'); };
+    $('#mediaYT').onclick = () => { remote({ t: 'media', url: 'https://www.youtube.com/tv' }); };
+    $('#mediaStop').onclick = () => sendKey('stop'); return; }
+});
+$('#photoIn').addEventListener('change', async e => {
+  const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
+  msg('#moreMsg', '<span class="spin"></span> Preparing photo…');
+  try {
+    const out = await compressImage(f, 1280, 220 * 1024);
+    if (mode === 'direct') { direct.showPhoto(out); return; }
+    await sendPhoto(out);
+  } catch (err) { msg('#moreMsg', 'Could not send the photo: ' + esc(err.message || err), 'bad'); }
+});
+async function compressImage(file, maxSide, maxBytes){
+  const url = URL.createObjectURL(file);
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('This file is not an image the browser can read')); i.src = url; });
+  let w = img.naturalWidth, h = img.naturalHeight; const s = Math.min(1, maxSide / Math.max(w, h)); w = Math.round(w * s); h = Math.round(h * s);
+  const c = document.createElement('canvas'); const ctx = c.getContext('2d');
+  let q = 0.82, data;
+  for (let round = 0; round < 8; round++) {
+    c.width = w; c.height = h; ctx.drawImage(img, 0, 0, w, h);
+    data = c.toDataURL('image/jpeg', q);
+    if (data.length * 0.75 <= maxBytes) break;
+    if (q > 0.5) q -= 0.12; else { w = Math.round(w * 0.8); h = Math.round(h * 0.8); }
+  }
+  URL.revokeObjectURL(url);
+  return { dataUrl: data, w, h, bytes: Math.round(data.length * 0.75) };
+}
+async function sendPhoto(out){
+  const b64 = out.dataUrl.split(',')[1];
+  const CH = 12000; const n = Math.ceil(b64.length / CH); const id = Math.random().toString(36).slice(2, 8);
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    msg('#moreMsg', '<span class="spin"></span> Sending photo (' + Math.round(out.bytes / 1024) + ' KB, ' + n + ' parts)' + (attempt > 1 ? ', try ' + attempt : '') + '…');
+    const result = new Promise(res => { phone.photoWait = res; setTimeout(() => res(null), 12000); });
+    link.send({ t: 'photo-start', id, n });
+    for (let i = 0; i < n; i++) { link.send({ t: 'photo-chunk', id, i, d: b64.slice(i * CH, (i + 1) * CH) }); await sleep(40); }
+    link.send({ t: 'photo-end', id, mime: 'image/jpeg' });
+    const ok = await result; phone.photoWait = null;
+    if (ok === true) { msg('#moreMsg', 'Photo is showing on the TV (' + out.w + '×' + out.h + ', ' + Math.round(out.bytes / 1024) + ' KB).', 'ok'); return; }
+    if (ok === null && attempt === 3) { msg('#moreMsg', 'The TV did not confirm the photo. Check the TV screen and the connection.', 'warn'); return; }
+  }
+  msg('#moreMsg', 'The photo did not arrive intact after 3 tries.', 'bad');
+}
+
+/* =====================================================================
+   DIRECT CONNECT
+   ===================================================================== */
+const BRANDS = {
+  roku:    { name: 'Roku', ports: [[8060, 'http']] },
+  samsung: { name: 'Samsung', ports: [[8002, 'wss'], [8001, 'ws']] },
+  lg:      { name: 'LG', ports: [[3001, 'wss'], [3000, 'ws']] },
+  sony:    { name: 'Sony', ports: [[80, 'http']] },
+  philips: { name: 'Philips', ports: [[1926, 'https'], [1925, 'http']] },
+  cast:    { name: 'Chromecast', ports: [[8008, 'http'], [8009, 'https']] },
+};
+const direct = {
+  brand: null, ip: null, ws: null, lgId: 1, lgPending: {}, castReady: false,
+  disconnect(){ if (this.ws) { try { this.ws.close(); } catch(e){} this.ws = null; } this.brand = null; this.ip = null; },
+  async handle(m){
+    if (!this.brand) return;
+    try {
+      if (m.t === 'key') await this.key(m.k);
+      else if (m.t === 'text') await this.text(m.s);
+      else if (m.t === 'move') msg('#ctlMsg', 'The trackpad only moves the pointer on the Handset TV page. Real TVs use the arrow keys.', 'warn');
+      else if (m.t === 'media') this.media(m.url);
+      else if (m.t === 'clock' || m.t === 'note') msg('#ctlMsg', 'Notes and the clock only show on the Handset TV page (Code link).', 'warn');
+    } catch (e) { msg('#ctlMsg', 'Command failed: ' + esc(e.message || e), 'bad'); }
+  },
+  async key(k){
+    const b = this.brand;
+    if (k === 'click') k = 'ok';
+    if (b === 'roku') { const map = { up:'Up', down:'Down', left:'Left', right:'Right', ok:'Select', back:'Back', home:'Home', play:'Play', stop:'Play', rew:'Rev', fwd:'Fwd', volup:'VolumeUp', voldown:'VolumeDown', mute:'VolumeMute', menu:'Info', backspace:'Backspace', enter:'Enter', power:'PowerOff', input:'InputTuner', chup:'ChannelUp' }; if (k === 'cleartext') return; if (!map[k]) return; await this.roku('keypress/' + map[k]); }
+    else if (b === 'samsung') { const map = { up:'KEY_UP', down:'KEY_DOWN', left:'KEY_LEFT', right:'KEY_RIGHT', ok:'KEY_ENTER', back:'KEY_RETURN', home:'KEY_HOME', play:'KEY_PLAY', stop:'KEY_STOP', rew:'KEY_REWIND', fwd:'KEY_FF', volup:'KEY_VOLUP', voldown:'KEY_VOLDOWN', mute:'KEY_MUTE', menu:'KEY_MENU', red:'KEY_RED', green:'KEY_GREEN', yellow:'KEY_YELLOW', blue:'KEY_BLUE', power:'KEY_POWER', input:'KEY_SOURCE', chup:'KEY_CHUP', enter:'KEY_ENTER', backspace:'KEY_BACKSPACE' }; if (!map[k]) return; this.wsSend({ method: 'ms.remote.control', params: { Cmd: 'Click', DataOfCmd: map[k], Option: 'false', TypeOfRemote: 'SendRemoteKey' } }); }
+    else if (b === 'lg') { const btn = { up:'UP', down:'DOWN', left:'LEFT', right:'RIGHT', ok:'ENTER', back:'BACK', home:'HOME', menu:'MENU', red:'RED', green:'GREEN', yellow:'YELLOW', blue:'BLUE', play:'PLAY', stop:'STOP', rew:'REWIND', fwd:'FASTFORWARD', exit:'EXIT' };
+      if (btn[k]) return this.lgReq('ssap://com.webos.service.networkinput/getPointerInputSocket').then(p => { if (p && p.socketPath) { const s = new WebSocket(p.socketPath); s.onopen = () => { s.send('type:button\nname:' + btn[k] + '\n\n'); setTimeout(() => s.close(), 300); }; } });
+      const uri = { volup:'ssap://audio/volumeUp', voldown:'ssap://audio/volumeDown', chup:'ssap://tv/channelUp', power:'ssap://system/turnOff', enter:'ssap://com.webos.service.ime/sendEnterKey', backspace:'ssap://com.webos.service.ime/deleteCharacters' };
+      if (k === 'mute') return this.lgReq('ssap://audio/setMute', { mute: !(this.lgMuted = !this.lgMuted) });
+      if (uri[k]) return this.lgReq(uri[k], k === 'backspace' ? { count: 1 } : undefined); }
+    else if (b === 'sony') { this.corsWarn('Sony'); const codes = { up:'AAAAAQAAAAEAAAB0Aw==', down:'AAAAAQAAAAEAAAB1Aw==', left:'AAAAAQAAAAEAAAA0Aw==', right:'AAAAAQAAAAEAAAAzAw==', ok:'AAAAAQAAAAEAAABlAw==', back:'AAAAAgAAAJcAAAAjAw==', home:'AAAAAQAAAAEAAABgAw==', play:'AAAAAgAAAJcAAAAaAw==', stop:'AAAAAgAAAJcAAAAYAw==', rew:'AAAAAgAAAJcAAAAbAw==', fwd:'AAAAAgAAAJcAAAAcAw==', volup:'AAAAAQAAAAEAAAASAw==', voldown:'AAAAAQAAAAEAAAATAw==', mute:'AAAAAQAAAAEAAAAUAw==', menu:'AAAAAgAAABoAAAA9Aw==', power:'AAAAAQAAAAEAAAAVAw==', input:'AAAAAQAAAAEAAAAlAw==', chup:'AAAAAQAAAAEAAAAQAw==', red:'AAAAAgAAAJcAAAAlAw==', green:'AAAAAgAAAJcAAAAmAw==', yellow:'AAAAAgAAAJcAAAAnAw==', blue:'AAAAAgAAAJcAAAAkAw==' }; if (!codes[k]) return; await this.sonyIrcc(codes[k]); }
+    else if (b === 'philips') { this.corsWarn('Philips'); const map = { up:'CursorUp', down:'CursorDown', left:'CursorLeft', right:'CursorRight', ok:'Confirm', back:'Back', home:'Home', play:'PlayPause', stop:'Stop', rew:'Rewind', fwd:'FastForward', volup:'VolumeUp', voldown:'VolumeDown', mute:'Mute', menu:'Options', red:'RedColour', green:'GreenColour', yellow:'YellowColour', blue:'BlueColour', power:'Standby', input:'Source', chup:'ChannelStepUp', backspace:'Backspace' }; if (!map[k]) return; await this.philips('/input/key', { key: map[k] }); }
+    else if (b === 'cast') { const mm = this.castMedia(); if (!mm) { msg('#ctlMsg', 'Chromecast: cast a video or photo first (More › Play media). Then Play pauses or resumes it.', 'warn'); return; }
+      if (k === 'play' || k === 'ok') mm.playerState === chrome.cast.media.PlayerState.PAUSED ? mm.play(null, null, e => {}) : mm.pause(null, null, e => {});
+      else if (k === 'stop' || k === 'back' || k === 'home') mm.stop(null, null, e => {});
+      else if (k === 'volup' || k === 'voldown') { const s = cast.framework.CastContext.getInstance().getCurrentSession(); const v = Math.max(0, Math.min(1, s.getVolume() + (k === 'volup' ? 0.1 : -0.1))); s.setVolume(v); }
+      else if (k === 'mute') { const s = cast.framework.CastContext.getInstance().getCurrentSession(); s.setMute(!s.isMute()); } }
+  },
+  async text(s){
+    const b = this.brand;
+    if (b === 'roku') { for (const ch of s) { await this.roku('keypress/Lit_' + encodeURIComponent(ch)); } }
+    else if (b === 'samsung') { this.wsSend({ method: 'ms.remote.control', params: { Cmd: btoa(unescape(encodeURIComponent(s))), DataOfCmd: 'base64', TypeOfRemote: 'SendInputString' } }); }
+    else if (b === 'lg') { await this.lgReq('ssap://com.webos.service.ime/insertText', { text: s, replace: 0 }); }
+    else msg('#ctlMsg', 'Typing text is not supported for ' + BRANDS[b].name + ' here. Use the arrow keys.', 'warn');
+  },
+  media(url){
+    if (this.brand === 'cast') { this.castLoad(url); return; }
+    msg('#ctlMsg', 'Playing a link directly is only supported for Chromecast in Direct connect. On ' + BRANDS[this.brand].name + ' use Code link with the TV browser, or open the TV\'s own apps with the keys.', 'warn');
+  },
+  showPhoto(out){
+    if (this.brand === 'cast') { msg('#moreMsg', 'Chromecast can only show pictures from a web address, not straight from your phone. Use Code link to show phone photos on the TV browser.', 'warn'); return; }
+    msg('#moreMsg', 'Sending photos straight to a ' + BRANDS[this.brand].name + ' TV is not supported. Use Code link with the TV browser to show photos.', 'warn');
+  },
+  // --- Roku ---
+  async roku(path){ await fetch('http://' + this.ip + ':8060/' + path, { method: 'POST', mode: 'no-cors' }); },
+  // --- Sony ---
+  async sonyIrcc(code){ const body = '<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:X_SendIRCC xmlns:u="urn:schemas-sony-com:service:IRCC:1"><IRCCCode>' + code + '</IRCCCode></u:X_SendIRCC></s:Body></s:Envelope>';
+    const r = await fetch('http://' + this.ip + '/sony/IRCC', { method: 'POST', headers: { 'X-Auth-PSK': this.psk || '', 'Content-Type': 'text/xml; charset=UTF-8', SOAPACTION: '"urn:schemas-sony-com:service:IRCC:1#X_SendIRCC"' }, body }); if (!r.ok) throw new Error('Sony answered ' + r.status); },
+  // --- Philips ---
+  async philips(path, body){ const port = this.philipsPort || 1925; const scheme = port === 1926 ? 'https' : 'http'; const r = await fetch(scheme + '://' + this.ip + ':' + port + '/6' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw new Error('Philips answered ' + r.status); },
+  corsWarn(name){ if (!this._warned) { this._warned = true; msg('#ctlMsg', name + ' needs special headers, so the browser first asks the TV for permission (a CORS check). If the TV does not allow web pages, the key will not arrive and you will see "Command failed".', 'warn'); } },
+  wsSend(o){ if (!this.ws || this.ws.readyState !== 1) throw new Error('Not connected to the TV'); this.ws.send(JSON.stringify(o)); },
+  lgReq(uri, payload){ return new Promise((res, rej) => { const id = 'r' + (this.lgId++); this.lgPending[id] = res; try { this.wsSend({ type: 'request', id, uri, payload }); } catch(e) { rej(e); } setTimeout(() => { if (this.lgPending[id]) { delete this.lgPending[id]; res(null); } }, 4000); }); },
+  castMedia(){ try { const s = cast.framework.CastContext.getInstance().getCurrentSession(); return s && s.getMediaSession(); } catch(e) { return null; } },
+  castLoad(url){ try { const s = cast.framework.CastContext.getInstance().getCurrentSession(); if (!s) { msg('#ctlMsg', 'No Chromecast session. Press Connect again and pick your Chromecast.', 'warn'); return; }
+      const id = ytId(url); if (id) { msg('#ctlMsg', 'YouTube links: use the Cast button inside the YouTube app, or cast a direct video file link (mp4).', 'warn'); return; }
+      const info = new chrome.cast.media.MediaInfo(url, /\.(mp3|m4a|aac|ogg|wav)(\?|#|$)/i.test(url) ? 'audio/mpeg' : 'video/mp4');
+      s.loadMedia(new chrome.cast.media.LoadRequest(info)).then(() => msg('#ctlMsg', 'Casting to ' + esc(s.getCastDevice().friendlyName), 'ok'), e => msg('#ctlMsg', 'Chromecast could not load that link: ' + esc(String(e)), 'bad'));
+    } catch(e) { msg('#ctlMsg', 'Chromecast error: ' + esc(e.message), 'bad'); } },
+};
+
+function validIp(ip){ return /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.test(ip) && ip.split('.').every(n => +n <= 255); }
+function validSubnet(s){ return /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.test(s) && s.split('.').every(n => +n <= 255); }
+
+// Probe one port. Resolves {state:'open'|'refused'|'timeout'|'blocked'|'error', ms}
+function probePort(ip, port, kind, timeout){
+  timeout = timeout || 1500;
+  return new Promise(res => {
+    const t0 = performance.now(); let done = false;
+    const fin = (state, extra) => { if (done) return; done = true; clearTimeout(tm); res(Object.assign({ state, ms: Math.round(performance.now() - t0) }, extra || {})); };
+    const tm = setTimeout(() => { try { cleanup(); } catch(e){} fin('timeout'); }, timeout);
+    let cleanup = () => {};
+    if (IS_HTTPS && (kind === 'http' || kind === 'ws')) { clearTimeout(tm); return res({ state: 'blocked', ms: 0, why: 'mixed content' }); }
+    try {
+      if (kind === 'ws' || kind === 'wss') {
+        const ws = new WebSocket(kind + '://' + ip + ':' + port + '/');
+        cleanup = () => { try { ws.close(); } catch(e){} };
+        ws.onopen = () => { fin('open'); cleanup(); };
+        ws.onerror = () => { const ms = performance.now() - t0; fin(ms < timeout * 0.8 ? 'refused' : 'timeout'); };
+        ws.onclose = () => { const ms = performance.now() - t0; fin(ms < timeout * 0.8 ? 'refused' : 'timeout'); };
+      } else {
+        const ac = new AbortController(); cleanup = () => ac.abort();
+        fetch(kind + '://' + ip + ':' + port + '/', { mode: 'no-cors', cache: 'no-store', signal: ac.signal }).then(() => fin('open'), () => { const ms = performance.now() - t0; fin(ms < timeout * 0.8 ? 'refused' : 'timeout'); });
+      }
+    } catch (e) { fin('error', { why: e.message }); }
+  });
+}
+async function probeHost(ip, brands, timeout){
+  const jobs = [];
+  brands.forEach(b => BRANDS[b].ports.forEach(([p, k]) => jobs.push(probePort(ip, p, k, timeout).then(r => ({ brand: b, port: p, kind: k, ...r })))));
+  return Promise.all(jobs);
+}
+async function pool(items, n, fn, onProgress){ let i = 0, done = 0; const out = new Array(items.length);
+  await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const j = i++; out[j] = await fn(items[j], j); done++; onProgress && onProgress(done, items.length); } })); return out; }
+
+$('#brand').onchange = () => { $('#sonyBox').style.display = $('#brand').value === 'sony' ? 'block' : 'none'; };
+$('#b-scan').onclick = async () => {
+  const sub = $('#subnet').value.trim().replace(/\.$/, '');
+  if (!validSubnet(sub)) { msg('#scanMsg', 'Please type the first three numbers, like 192.168.1', 'warn'); return; }
+  $('#scanList').innerHTML = ''; $('#scanBar').style.display = 'block'; $('#scanBar i').style.width = '0';
+  const hosts = Array.from({ length: 254 }, (_, i) => sub + '.' + (i + 1));
+  const brands = Object.keys(BRANDS);
+  const blockedKinds = new Set();
+  msg('#scanMsg', '<span class="spin"></span> Scanning ' + sub + '.1 to ' + sub + '.254 …');
+  const results = await pool(hosts, 24, ip => probeHost(ip, brands, 1300), (d, n) => { $('#scanBar i').style.width = (d / n * 100) + '%'; });
+  const found = []; let blocked = 0, timeouts = 0, refused = 0;
+  results.forEach((rs, i) => { const open = rs.filter(r => r.brand !== 'cast' || r.state === 'open').filter(r => r.state === 'open'); rs.forEach(r => { if (r.state === 'blocked') blocked++; else if (r.state === 'timeout') timeouts++; else if (r.state === 'refused') refused++; });
+    const hits = rs.filter(r => r.state === 'open'); if (hits.length) found.push({ ip: hosts[i], hits }); });
+  $('#scanBar').style.display = 'none';
+  if (found.length) {
+    msg('#scanMsg', 'Found ' + found.length + ' device(s) with TV ports open.', 'ok');
+    $('#scanList').innerHTML = found.map(f => '<div class="item"><span class="ip">' + f.ip + '</span><span class="small mut" style="flex:1">' + f.hits.map(h => BRANDS[h.brand].name + ' port ' + h.port).join(', ') + '</span><button class="primary" data-use="' + f.ip + '" data-brand="' + f.hits[0].brand + '">Use</button></div>').join('');
+    $$('#scanList [data-use]').forEach(b => b.onclick = () => { $('#tvIp').value = b.dataset.use; $('#brand').value = b.dataset.brand; $('#brand').onchange(); });
+  } else {
+    let t = 'No TVs answered on ' + sub + '.x.';
+    if (IS_HTTPS && blocked) t += '\n\nThis page is served over https, so the browser blocked plain (http/ws) checks to your Wi-Fi: Roku, Sony, Philips (1925), Samsung (8001), LG (3000) and Chromecast (8008) could not be checked at all. Only secure ports (Samsung 8002, LG 3001, Philips 1926) were tried, and those usually fail too because TVs use certificates the browser does not trust.';
+    if (IS_HTTPS) t += '\n\nWorkaround: save this page (index.html) and open it from a local http server on your phone or laptop, or type the TV IP by hand.';
+    if (!IS_HTTPS) t += ' Make sure the subnet is right (check your phone\'s Wi-Fi details) and that the TV is on and on the same Wi-Fi.';
+    t += '\n\nChecks: ' + refused + ' refused quickly, ' + timeouts + ' timed out, ' + blocked + ' blocked by the browser.';
+    msg('#scanMsg', esc(t), 'warn');
+  }
+};
+
+function brandAdvice(brand, ip){
+  const local = 'Workaround: download index.html from the GitHub repo, serve it on your home network over plain http (for example run <code>python -m http.server</code> in its folder on a laptop) and open http://LAPTOP-IP:8000/ on your phone.';
+  const https = IS_HTTPS;
+  switch(brand){
+    case 'roku': return https ? 'Roku only listens for plain http on port 8060. A page served over https is not allowed to send plain http requests (this is called mixed content), so the browser blocked it before it left your phone. ' + local : 'Could not reach the Roku at ' + ip + ':8060. Check the IP, that the TV is on, and on the Roku check Settings › System › Advanced › Control by mobile apps is enabled.';
+    case 'sony': return https ? 'Sony Bravia only listens for plain http on port 80, which an https page may not call (mixed content), so the browser blocked it. ' + local + ' Also set a pre-shared key on the TV (Settings › Network › Home network setup › IP control).' : 'Could not reach the Sony TV at ' + ip + '. Check the IP, that the TV is on, and the pre-shared key.';
+    case 'philips': return https ? 'Philips JointSpace uses plain http on port 1925, which https pages may not call (mixed content). Port 1926 uses https but with a certificate the browser does not trust, and newer Philips sets also need a pairing PIN and digest login. ' + local : 'Could not reach the Philips TV at ' + ip + ' on port 1925 or 1926. Newer Android Philips TVs need pairing with a PIN, which this simple version does not do yet.';
+    case 'samsung': return https ? 'Samsung: the plain port 8001 is blocked for https pages (mixed content). The secure port 8002 uses a certificate the browser does not trust, so the connection is refused unless you first open <a style="color:#8fb8ff" href="https://' + esc(ip) + ':8002" target="_blank" rel="noopener">https://' + esc(ip) + ':8002</a> in this browser and accept the warning. Even then the TV must show its Allow prompt. If it still fails, ' + local.charAt(0).toLowerCase() + local.slice(1) : 'Could not connect to the Samsung TV at ' + ip + '. Make sure it is on, and tap Allow on the TV when it asks.';
+    case 'lg': return https ? 'LG: the plain port 3000 is blocked for https pages (mixed content). The secure port 3001 uses a certificate the browser does not trust, so first open <a style="color:#8fb8ff" href="https://' + esc(ip) + ':3001" target="_blank" rel="noopener">https://' + esc(ip) + ':3001</a> in this browser and accept the warning, then try again and accept the pairing prompt on the TV. If it still fails, ' + local.charAt(0).toLowerCase() + local.slice(1) : 'Could not connect to the LG TV at ' + ip + '. Make sure it is on and accept the pairing prompt on the TV.';
+    case 'cast': return 'Chromecast works through Chrome\'s built-in Google Cast feature, not by typing an IP. It needs Chrome on Android or a desktop, on the same Wi-Fi.';
+  }
+  return 'Could not connect.';
+}
+function renderDirectNotes(){
+  $('#httpsNote').innerHTML = IS_HTTPS ? '<div class="msg warn small">You are on the secure (https) website. Browsers stop https pages from talking plain http to devices on your Wi-Fi, so Roku, Sony and Philips usually cannot be reached from here. Samsung and LG may work after you accept their certificate. Chromecast works in Chrome. Code link works everywhere.</div>' : '<div class="msg ok small">This page is not on https, so direct connections to TVs on your Wi-Fi are allowed by the browser.</div>';
+  $('#brandNotes').innerHTML = '<ul style="padding-left:18px;line-height:1.5">' +
+    '<li><b>Roku</b>: plain http port 8060. Blocked from https. Works from a local http copy.</li>' +
+    '<li><b>Samsung</b>: WebSocket port 8001 (blocked from https) or secure 8002 (self-signed certificate; visit https://TV-IP:8002 first). Shows an Allow prompt on the TV.</li>' +
+    '<li><b>LG</b>: WebSocket port 3000 (blocked from https) or secure 3001 (visit https://TV-IP:3001 first). Shows a pairing prompt.</li>' +
+    '<li><b>Sony</b>: plain http with a pre-shared key. Blocked from https.</li>' +
+    '<li><b>Philips</b>: port 1925 plain (blocked from https) or 1926 secure; newer models need PIN pairing.</li>' +
+    '<li><b>Chromecast</b>: uses Chrome\'s Cast button; can cast video links.</li></ul>';
+}
+$('#b-connect').onclick = async () => {
+  const ip = $('#tvIp').value.trim(); let brand = $('#brand').value;
+  if (brand !== 'cast' && !validIp(ip)) { msg('#directMsg', 'Please type a valid IP address, like 192.168.1.42, or scan first.', 'warn'); return; }
+  msg('#directMsg', '<span class="spin"></span> Connecting…');
+  direct.disconnect();
+  if (brand === 'cast') { connectCast(); return; }
+  if (brand === 'auto') {
+    const rs = await probeHost(ip, Object.keys(BRANDS), 1800);
+    const open = rs.filter(r => r.state === 'open');
+    if (open.length) brand = open[0].brand;
+    else {
+      const tried = rs.map(r => BRANDS[r.brand].name + ' ' + r.port + ': ' + r.state).join(', ');
+      msg('#directMsg', esc('Could not detect a TV at ' + ip + '. ' + (IS_HTTPS ? 'From this https website the browser blocks plain http/ws checks (mixed content), and secure TV ports use certificates it does not trust. Pick the brand by hand to see what to try. ' : '') + '\nChecks: ' + tried), 'warn');
+      return;
+    }
+  }
+  direct.ip = ip; direct.brand = brand;
+  try {
+    if (brand === 'roku') { const r = await fetchWithTimeout('http://' + ip + ':8060/', 3000, { mode: 'no-cors' }); connectedAs(brand, ip, 'Roku'); msg('#ctlMsg', 'Roku found at ' + esc(ip) + '. Roku does not let web pages read its replies, so Handset cannot confirm each key press arrived. If nothing happens, check Settings › System › Advanced system settings › Control by mobile apps on the Roku.', ''); }
+    else if (brand === 'sony') { direct.psk = $('#sonyPsk').value.trim(); await fetchWithTimeout('http://' + ip + '/sony/system', 3000, { method: 'POST', headers: { 'X-Auth-PSK': direct.psk, 'Content-Type': 'application/json' }, body: '{"method":"getSystemInformation","params":[],"id":1,"version":"1.0"}' }); connectedAs(brand, ip); }
+    else if (brand === 'philips') { try { await fetchWithTimeout('http://' + ip + ':1925/1/system', 3000); direct.philipsPort = 1925; } catch(e) { await fetchWithTimeout('https://' + ip + ':1926/6/system', 3000); direct.philipsPort = 1926; } connectedAs(brand, ip); }
+    else if (brand === 'samsung') { await connectSamsung(ip); }
+    else if (brand === 'lg') { await connectLG(ip); }
+  } catch (e) {
+    direct.brand = null;
+    msg('#directMsg', brandAdvice(brand, ip) + '<br><span class="small mut">Technical detail: ' + esc(e.message || e) + '</span>', 'bad');
+  }
+};
+function fetchWithTimeout(url, ms, opt){ if (IS_HTTPS && url.startsWith('http:')) return Promise.reject(new Error('Blocked: mixed content (https page cannot call http://)')); const ac = new AbortController(); const t = setTimeout(() => ac.abort(), ms); return fetch(url, Object.assign({ signal: ac.signal, mode: 'cors' }, opt || {})).finally(() => clearTimeout(t)); }
+function connectedAs(brand, ip, label){ mode = 'direct'; show('s-ctl'); $('#ctlTitle').textContent = (label || BRANDS[brand].name) + ' · ' + ip; setCtl('ok', 'Connected'); msg('#ctlMsg', '');
+  const colors = brand === 'samsung' || brand === 'lg' || brand === 'sony' || brand === 'philips'; $('#colorKeys').style.display = colors ? 'grid' : 'none'; $('#extraKeys').style.display = 'grid';
+  $('#moreNote').textContent = 'Direct connect sends key presses to the TV. Media links, photos, notes and the clock work fully in Code link mode.'; $('#padNote').textContent = 'Trackpad works in Code link mode.'; }
+function wsConnect(url, ms){ return new Promise((res, rej) => { let ws; try { ws = new WebSocket(url); } catch(e) { return rej(e); } const t = setTimeout(() => { try { ws.close(); } catch(e){} rej(new Error('Timed out')); }, ms); ws.onopen = () => { clearTimeout(t); res(ws); }; ws.onerror = () => { clearTimeout(t); rej(new Error('Connection failed (refused, blocked or certificate not trusted)')); }; }); }
+async function connectSamsung(ip){
+  const name = btoa('Handset');
+  let ws, port;
+  try { if (IS_HTTPS) throw new Error('skip ws'); ws = await wsConnect('ws://' + ip + ':8001/api/v2/channels/samsung.remote.control?name=' + name, 4000); port = 8001; }
+  catch (e) { ws = await wsConnect('wss://' + ip + ':8002/api/v2/channels/samsung.remote.control?name=' + name, 6000); port = 8002; }
+  direct.ws = ws; direct.brand = 'samsung';
+  msg('#directMsg', 'Connected to the Samsung on port ' + port + '. If the TV asks, choose Allow.', 'ok');
+  let ok = false;
+  ws.onmessage = ev => { let d; try { d = JSON.parse(ev.data); } catch(e) { return; } if (d.event === 'ms.channel.connect') { ok = true; const tok = d.data && d.data.token; if (tok) try { localStorage.setItem('handset.samsung.' + ip, tok); } catch(e){} connectedAs('samsung', ip); } if (d.event === 'ms.channel.unauthorized') { msg('#directMsg', 'The Samsung TV denied the connection. Choose Allow on the TV and try again.', 'bad'); } };
+  ws.onclose = () => { if (mode === 'direct') setCtl('bad', 'Disconnected'); };
+  await sleep(300);
+}
+async function connectLG(ip){
+  let ws, port;
+  try { if (IS_HTTPS) throw new Error('skip ws'); ws = await wsConnect('ws://' + ip + ':3000/', 4000); port = 3000; }
+  catch (e) { ws = await wsConnect('wss://' + ip + ':3001/', 6000); port = 3001; }
+  direct.ws = ws; direct.brand = 'lg';
+  let key = null; try { key = localStorage.getItem('handset.lg.' + ip); } catch(e){}
+  msg('#directMsg', 'Connected to the LG on port ' + port + '. Please accept the pairing prompt on the TV.', 'warn');
+  ws.onmessage = ev => { let d; try { d = JSON.parse(ev.data); } catch(e) { return; } if (d.type === 'registered') { const k = d.payload && d.payload['client-key']; if (k) try { localStorage.setItem('handset.lg.' + ip, k); } catch(e){} connectedAs('lg', ip); } else if (d.id && direct.lgPending[d.id]) { direct.lgPending[d.id](d.payload); delete direct.lgPending[d.id]; } else if (d.type === 'error') { msg('#ctlMsg', 'LG error: ' + esc(d.error || ''), 'bad'); } };
+  ws.onclose = () => { if (mode === 'direct') setCtl('bad', 'Disconnected'); };
+  const perms = ['LAUNCH','LAUNCH_WEBAPP','APP_TO_APP','CONTROL_AUDIO','CONTROL_POWER','CONTROL_INPUT_JOYSTICK','CONTROL_INPUT_MEDIA_RECORDING','CONTROL_INPUT_MEDIA_PLAYBACK','CONTROL_INPUT_TV','CONTROL_INPUT_TEXT','CONTROL_MOUSE_AND_KEYBOARD','READ_INSTALLED_APPS','READ_INPUT_DEVICE_LIST','READ_NETWORK_STATE','READ_TV_CHANNEL_LIST','WRITE_NOTIFICATION_TOAST','CONTROL_DISPLAY'];
+  ws.send(JSON.stringify({ type: 'register', id: 'reg0', payload: { forcePairing: false, pairingType: 'PROMPT', 'client-key': key || undefined, manifest: { manifestVersion: 1, appVersion: '1.1', permissions: perms } } }));
+}
+// Chromecast
+let castLoading = null;
+function loadCast(){ if (castLoading) return castLoading; castLoading = new Promise(res => { if (!window.chrome || !/Chrome\//.test(navigator.userAgent) || /Edg\//.test(navigator.userAgent) && false) {}
+  window.__onGCastApiAvailable = ok => res(!!ok); const s = document.createElement('script'); s.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1'; s.onerror = () => res(false); document.head.appendChild(s); setTimeout(() => res(!!(window.cast && cast.framework)), 8000); }); return castLoading; }
+async function connectCast(){
+  if (!IS_HTTPS && !/^localhost$|^127\./.test(location.hostname)) { msg('#directMsg', 'Google Cast only works on https pages (or localhost). Open the GitHub Pages site to use Chromecast.', 'warn'); return; }
+  const ok = await loadCast();
+  if (!ok || !window.cast || !cast.framework) { msg('#directMsg', 'Google Cast is not available in this browser. Use Chrome on Android or a desktop computer, on the same Wi-Fi as the Chromecast.', 'warn'); return; }
+  try {
+    const ctx = cast.framework.CastContext.getInstance();
+    ctx.setOptions({ receiverApplicationId: chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID, autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED });
+    msg('#directMsg', 'Pick your Chromecast in the Cast dialog…');
+    await ctx.requestSession();
+    const s = ctx.getCurrentSession(); direct.brand = 'cast';
+    connectedAs('cast', s.getCastDevice().friendlyName, 'Chromecast');
+  } catch (e) { msg('#directMsg', 'Chromecast was not connected (' + esc(String(e && e.message || e)) + '). Casting needs Chrome, the same Wi-Fi, and permission to find devices on your local network.', 'warn'); }
+}
+
+/* =====================================================================
+   DEVICES ON MY WI-FI
+   ===================================================================== */
+$('#b-devscan').onclick = async () => {
+  const sub = $('#subnet2').value.trim().replace(/\.$/, '');
+  if (!validSubnet(sub)) { msg('#devMsg', 'Please type the first three numbers, like 192.168.1', 'warn'); return; }
+  $('#devList').innerHTML = ''; $('#devBar').style.display = 'block'; $('#devBar i').style.width = '0';
+  msg('#devMsg', '<span class="spin"></span> Scanning ' + sub + '.1–254 …');
+  const ports = [[80, 'http'], [443, 'https'], [8060, 'http'], [8008, 'http'], [8009, 'https'], [1925, 'http'], [8001, 'ws'], [8002, 'wss'], [3000, 'ws'], [3001, 'wss'], [1926, 'https']];
+  const hosts = Array.from({ length: 254 }, (_, i) => sub + '.' + (i + 1));
+  let blocked = 0, refused = 0, timeouts = 0;
+  const res = await pool(hosts, 20, async ip => {
+    const rs = await Promise.all(ports.map(([p, k]) => probePort(ip, p, k, 1200).then(r => ({ p, k, ...r }))));
+    // timing trick: an image load to port 80 also reveals hosts that answer
+    const img = await imgProbe(ip, 1200);
+    return { ip, rs, img };
+  }, (d, n) => { $('#devBar i').style.width = (d / n * 100) + '%'; });
+  $('#devBar').style.display = 'none';
+  const found = [];
+  res.forEach(h => { const open = h.rs.filter(r => r.state === 'open'); h.rs.forEach(r => { if (r.state === 'blocked') blocked++; else if (r.state === 'refused') refused++; else if (r.state === 'timeout') timeouts++; });
+    const quick = h.rs.some(r => r.state === 'refused' && r.ms < 400);
+    if (open.length || h.img.answered || quick) found.push({ ip: h.ip, open, img: h.img, quick }); });
+  const guess = h => { const ps = h.open.map(o => o.p); const g = []; if (ps.includes(8060)) g.push('Roku'); if (ps.includes(8001) || ps.includes(8002)) g.push('Samsung'); if (ps.includes(3000) || ps.includes(3001)) g.push('LG'); if (ps.includes(8008) || ps.includes(8009)) g.push('Chromecast/Google TV'); if (ps.includes(1925) || ps.includes(1926)) g.push('Philips'); if (!g.length && ps.includes(80) && /\.1$/.test(h.ip)) g.push('probably the router'); if (!g.length && (ps.includes(80) || ps.includes(443))) g.push('web server (router, printer or TV)'); return g.join(', '); };
+  if (found.length) $('#devList').innerHTML = found.map(h => '<div class="item"><span class="ip">' + h.ip + '</span><span class="small" style="flex:1">' + (h.open.length ? 'ports ' + h.open.map(o => o.p).join(', ') : (h.img.answered ? 'answered on port 80' : 'answered quickly (device is there, ports closed)')) + (guess(h) ? ' · <span class="mut">' + esc(guess(h)) + '</span>' : '') + '</span></div>').join('');
+  let t = found.length ? 'Found ' + found.length + ' address(es) that answered.' : 'No devices could be detected.';
+  if (IS_HTTPS && blocked) t += ' From this https website the browser blocked ' + blocked + ' plain http/ws checks (mixed content), so only secure ports were really tested, and devices with self-signed certificates look closed.';
+  if (IS_FILE) t += ' This page was opened as a local file.';
+  t += ' Checks: ' + refused + ' refused, ' + timeouts + ' timed out, ' + blocked + ' blocked.';
+  msg('#devMsg', esc(t), found.length ? 'ok' : 'warn');
+};
+function imgProbe(ip, ms){ return new Promise(res => { if (IS_HTTPS) return res({ answered: false, blocked: true }); const t0 = performance.now(); const im = new Image(); const t = setTimeout(() => { im.src = ''; res({ answered: false, ms: Math.round(performance.now() - t0) }); }, ms);
+  const end = () => { clearTimeout(t); const dt = performance.now() - t0; res({ answered: dt < ms * 0.8, ms: Math.round(dt) }); }; im.onload = end; im.onerror = end; im.src = 'http://' + ip + '/?handset=' + Math.random(); }); }
+$('#b-myip').onclick = async () => {
+  $('#myipMsg').textContent = 'Checking…';
+  try {
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }); pc.createDataChannel('x');
+    const ips = new Set(); let mdns = false;
+    pc.onicecandidate = e => { if (!e.candidate) return; const c = e.candidate.candidate; const m = c.match(/(\d+\.\d+\.\d+\.\d+)|([\w-]+\.local)/); if (m) { if (m[2]) mdns = true; else if (!m[1].startsWith('0.')) ips.add(m[1]); } };
+    await pc.setLocalDescription(await pc.createOffer());
+    await sleep(3000); pc.close();
+    if (ips.size) { const ip = [...ips][0]; $('#myipMsg').textContent = 'This device seems to be ' + [...ips].join(', ') + '.'; const p = ip.split('.').slice(0, 3).join('.'); $('#subnet2').value = p; $('#subnet').value = p; }
+    else if (mdns) $('#myipMsg').textContent = 'The browser hid this device\'s IP behind a private .local name (mDNS), which modern browsers do for privacy. Please read the subnet from your Wi-Fi settings.';
+    else $('#myipMsg').textContent = 'Could not find this device\'s IP. Please read the subnet from your Wi-Fi settings.';
+  } catch (e) { $('#myipMsg').textContent = 'WebRTC is not available here: ' + (e.message || e); }
+};
+
+/* ================= Start ================= */
+window.handset = { tv, phone, direct, probePort, get mode(){ return mode; }, get link(){ return link; } };
+if (params.get('code')) { const c = params.get('code').toUpperCase(); show('s-pair'); $('#codeIn').value = c; if (CODE_RE.test(c)) startPhone(c); else msg('#pairMsg', 'The code in the link is not valid. Please type the code from the TV.', 'warn'); }
+else if (params.get('tv') === '1') startTV();
+else show('s-land');
+})();
+</script>
+</body>
+</html>
